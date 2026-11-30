@@ -120,6 +120,19 @@ namespace ACE.Server.Managers
                 return;
             }
 
+            // Marked before the owner is read again: Ammolite's account service holds the mark's row locked while it moves a
+            // character, so a move and an entry never overlap, and a character moved since the session listed it is refused.
+            if (!DatabaseManager.Shard.BaseDatabase.MarkCharacterInWorld(character.Id))
+                log.Warn($"DoPlayerEnterWorld: 0x{character.Id:X8} was still marked in the world from an earlier session");
+            var storedCharacter = DatabaseManager.Shard.BaseDatabase.GetCharacterStubByGuid(character.Id);
+            if (storedCharacter == null || storedCharacter.AccountId != session.AccountId)
+            {
+                DatabaseManager.Shard.BaseDatabase.ClearCharacterInWorld(character.Id);
+                session.State = Network.Enum.SessionState.AuthConnected;
+                session.SendCharacterError(Network.Enum.CharacterError.EnterGameCharacterNotOwned);
+                return;
+            }
+
             Player player;
 
             Player.HandleNoLogLandblock(playerBiota, out var playerLoggedInOnNoLogLandblock);

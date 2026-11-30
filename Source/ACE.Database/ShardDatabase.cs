@@ -655,6 +655,33 @@ namespace ACE.Database
             return result;
         }
 
+        /// <summary>
+        /// Ammolite's account service moves characters between accounts only while they are out of the world; this table is
+        /// how it knows. Rows are left behind only by a server that stopped without logging its players off, so startup empties it.
+        /// </summary>
+        public void ResetCharactersInWorld()
+        {
+            using var context = new ShardDbContext();
+            context.Database.ExecuteSqlRaw("CREATE TABLE IF NOT EXISTS `ammolite_character_online` (`character_Id` INT UNSIGNED NOT NULL, `since` DATETIME NOT NULL, PRIMARY KEY (`character_Id`)) ENGINE=InnoDB;");
+            context.Database.ExecuteSqlRaw("DELETE FROM `ammolite_character_online`;");
+        }
+
+        /// <summary>
+        /// Returns false when the character was already marked, which means a logout did not clear it.
+        /// </summary>
+        public bool MarkCharacterInWorld(uint characterId)
+        {
+            using var context = new ShardDbContext();
+            var affected = context.Database.ExecuteSqlInterpolated($"INSERT INTO `ammolite_character_online` (`character_Id`, `since`) VALUES ({characterId}, UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE `since` = UTC_TIMESTAMP();");
+            return affected == 1;
+        }
+
+        public void ClearCharacterInWorld(uint characterId)
+        {
+            using var context = new ShardDbContext();
+            context.Database.ExecuteSqlInterpolated($"DELETE FROM `ammolite_character_online` WHERE `character_Id` = {characterId};");
+        }
+
         public Character GetCharacterStubByGuid(uint guid)
         {
             var context = new ShardDbContext();

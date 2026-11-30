@@ -50,6 +50,8 @@ namespace ACE.Server.Managers
         /// </summary>
         public static void Initialize()
         {
+            DatabaseManager.Shard.BaseDatabase.ResetCharactersInWorld();
+
             var results = DatabaseManager.Shard.BaseDatabase.GetAllPlayerBiotasInParallel();
 
             Parallel.ForEach(results, ConfigManager.Config.Server.Threading.DatabaseParallelOptions, result =>
@@ -65,14 +67,7 @@ namespace ACE.Server.Managers
                 lock (playerAccounts)
                 {
                     if (offlinePlayer.Account != null)
-                    {
-                        if (!playerAccounts.TryGetValue(offlinePlayer.Account.AccountId, out var playerAccountsDict))
-                        {
-                            playerAccountsDict = new Dictionary<uint, IPlayer>();
-                            playerAccounts[offlinePlayer.Account.AccountId] = playerAccountsDict;
-                        }
-                        playerAccountsDict[offlinePlayer.Guid.Full] = offlinePlayer;
-                    }
+                        FileUnderAccount(playerAccounts, offlinePlayer.Guid.Full, offlinePlayer.Account.AccountId, (IPlayer)offlinePlayer);
                     else
                         log.Error($"PlayerManager.Initialize: couldn't find account for player {offlinePlayer.Name} ({offlinePlayer.Guid})");
                 }
@@ -191,12 +186,7 @@ namespace ACE.Server.Managers
 
                 playerNames[offlinePlayer.Name] = offlinePlayer;
 
-                if (!playerAccounts.TryGetValue(offlinePlayer.Account.AccountId, out var playerAccountsDict))
-                {
-                    playerAccountsDict = new Dictionary<uint, IPlayer>();
-                    playerAccounts[offlinePlayer.Account.AccountId] = playerAccountsDict;
-                }
-                playerAccountsDict[offlinePlayer.Guid.Full] = offlinePlayer;
+                FileUnderAccount(playerAccounts, offlinePlayer.Guid.Full, offlinePlayer.Account.AccountId, (IPlayer)offlinePlayer);
             }
             finally
             {
@@ -265,6 +255,25 @@ namespace ACE.Server.Managers
             allPlayers.AddRange(onlinePlayers);
 
             return allPlayers;
+        }
+
+        /// <summary>
+        /// Files a player under one account only, taking it out of any other it was filed under.
+        /// </summary>
+        public static void FileUnderAccount<T>(Dictionary<uint, Dictionary<uint, T>> index, uint playerGuid, uint accountId, T player)
+        {
+            foreach (var (otherAccountId, otherPlayers) in index)
+            {
+                if (otherAccountId != accountId)
+                    otherPlayers.Remove(playerGuid);
+            }
+
+            if (!index.TryGetValue(accountId, out var accountPlayers))
+            {
+                accountPlayers = new Dictionary<uint, T>();
+                index[accountId] = accountPlayers;
+            }
+            accountPlayers[playerGuid] = player;
         }
 
         public static Dictionary<uint, IPlayer> GetAccountPlayers(uint accountId)
@@ -418,7 +427,9 @@ namespace ACE.Server.Managers
 
                 playerNames[offlinePlayer.Name] = player;
 
-                playerAccounts[offlinePlayer.Account.AccountId][offlinePlayer.Guid.Full] = player;
+                // The player is read from the database at login, the offline record at startup: a character Ammolite moved to
+                // another account since is filed under the account it is on now.
+                FileUnderAccount(playerAccounts, player.Guid.Full, player.Account.AccountId, (IPlayer)player);
             }
             finally
             {
@@ -454,12 +465,14 @@ namespace ACE.Server.Managers
 
                 playerNames[offlinePlayer.Name] = offlinePlayer;
 
-                playerAccounts[offlinePlayer.Account.AccountId][offlinePlayer.Guid.Full] = offlinePlayer;
+                FileUnderAccount(playerAccounts, offlinePlayer.Guid.Full, offlinePlayer.Account.AccountId, (IPlayer)offlinePlayer);
             }
             finally
             {
                 playersLock.ExitWriteLock();
             }
+
+            DatabaseManager.Shard.BaseDatabase.ClearCharacterInWorld(player.Guid.Full);
 
             player.SendFriendStatusUpdates(!player.GetAppearOffline(), false);
             player.HandleAllegianceOnLogout();
