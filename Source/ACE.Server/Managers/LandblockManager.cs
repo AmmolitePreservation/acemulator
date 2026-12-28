@@ -693,6 +693,13 @@ namespace ACE.Server.Managers
             {
                 if (destructionQueue.TryTake(out Landblock landblock))
                 {
+                    // A player can arrive after the landblock was queued. Unloading it would leave them in a landblock nobody ticks
+                    if (!ServerManager.ShutdownInProgress && landblock.HasPlayers())
+                    {
+                        landblock.SetActive();
+                        continue;
+                    }
+
                     landblock.Unload();
 
                     bool unloadFailed = false;

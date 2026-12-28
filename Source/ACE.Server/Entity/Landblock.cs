@@ -861,6 +861,10 @@ namespace ACE.Server.Entity
 
             wo.CurrentLandblock = this;
 
+            // Players only report in from time to time, and the landblock may be about to unload when they arrive
+            if (wo is Player)
+                SetActive();
+
             if (wo.PhysicsObj == null)
                 wo.InitPhysicsObj();
             else
@@ -1121,6 +1125,14 @@ namespace ACE.Server.Entity
                 if (landblock != null)
                     landblock.SetActive(true);
             }
+        }
+
+        /// <summary>
+        /// Returns TRUE if a player is on this landblock, or arriving on it
+        /// </summary>
+        public bool HasPlayers()
+        {
+            return players.Any(p => !pendingRemovals.Contains(p.Guid)) || pendingAdditions.Values.Any(wo => wo is Player);
         }
 
         /// <summary>
